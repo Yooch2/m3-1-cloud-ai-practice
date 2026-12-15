@@ -312,3 +312,153 @@ $ curl -s http://localhost
 확인은 `http://localhost`로만 했고 보안 그룹에 80번 포트는 열지 않았다. 미션이 요구한
 것이 인스턴스 내부에서의 응답 확인이고, 외부에 열 필요가 없는 포트를 열어 두면 그만큼
 공격받을 자리가 늘기 때문이다. 그래서 인바운드는 내 IP의 22번 하나만 열려 있다.
+
+## 4. AI API 호출과 키 관리
+
+AI API는 Google AI Studio(Gemini)를 골랐다. 결제 수단을 등록하지 않고 키를 받을 수 있고,
+응답 본문에 모델 이름(`modelVersion`)과 사용량(`usageMetadata`)이 같이 들어 있어서
+미션이 함께 읽으라고 한 항목을 그대로 확인할 수 있기 때문이다.
+
+### 4-1. 키를 환경변수로 다룬 방법
+
+키는 인스턴스 홈에 권한 600인 파일 하나로 두고, 쓸 때만 현재 셸 세션의 환경변수로
+올리는 방식을 택했다.
+
+```
+$ ls -l ~/.ai_api_key
+-rw------- 1 ubuntu ubuntu 53 Dec 15 12:13 /home/ubuntu/.ai_api_key
+
+$ export AI_API_KEY="$(cat ~/.ai_api_key)"
+
+$ printenv | grep -c AI_API_KEY
+1
+```
+
+`printenv`를 그냥 치면 키 값이 화면에 찍히므로 `grep -c`로 개수만 확인했다.
+값이 1이므로 환경변수가 올라간 것은 확인되고 값은 노출되지 않는다.
+
+키를 내 노트북에서 인스턴스로 옮길 때도 명령줄에 값을 적지 않고 표준입력으로만 넘겼다.
+
+```
+$ cat ~/.gemini_key | ssh -i ~/.ssh/m3-1-key.pem ubuntu@15.164.169.222 \
+    'umask 077 && cat > ~/.ai_api_key && chmod 600 ~/.ai_api_key'
+```
+
+명령줄에 키를 적으면 `ps`로 같은 호스트의 다른 사용자에게 보이고 셸 기록에도 남는다.
+표준입력으로 넘기면 양쪽 모두에 값이 남지 않는다.
+
+### 4-2. 이 방법을 고른 이유와, 키 값이 남을 수 있는 자리
+
+생각해 본 선택지는 네 가지였다.
+
+| 방법 | 문제 |
+|---|---|
+| 코드에 직접 적기 | 저장소에 올라간다. 공개 저장소면 그 순간 키가 유출된다 |
+| `~/.bashrc`에 `export` 적기 | 로그인할 때마다 자동으로 올라가서 편하지만, 평문으로 계속 남고 그 셸에서 실행되는 모든 프로그램이 값을 물려받는다 |
+| URL 쿼리스트링(`?key=`)으로 보내기 | 셸 기록에 남고, 중간 프록시와 서버 접근 로그에 URL이 통째로 기록될 수 있다 |
+| **파일(600) + 쓸 때만 export** | 선택. 값이 있는 곳이 파일 하나로 좁혀져서 실습이 끝나면 그 파일만 지우면 된다 |
+
+그래서 호출할 때도 키를 쿼리스트링이 아니라 `x-goog-api-key` 헤더로 보냈다
+([call_once.py](../call_once.py) 참고).
+
+정리하면 키 값이 남을 수 있는 자리는 이렇다.
+
+1. 셸 기록(`~/.bash_history`) — 명령줄에 키를 적었을 때
+2. 프로세스 목록(`ps`)과 `/proc/<PID>/environ` — 명령줄 인자나 환경변수로 들고 있을 때
+3. 파일 — 키를 적어 둔 파일, `.bashrc` 같은 설정 파일
+4. 서버 접근 로그 — 키를 URL에 넣어 보냈을 때
+5. 코드 저장소 — 코드에 적어 두고 커밋했을 때
+
+### 4-3. 호출 결과
+
+인스턴스 내부에서 실행했다.
+
+```
+$ python3 --version
+Python 3.14.4
+
+$ python3 call_once.py
+[요청] 한 문장으로 자기소개를 써 주세요
+[상태 코드] 200
+[응답 본문 원문]
+{
+  "candidates": [
+    {
+      "content": {
+        "parts": [
+          {
+            "text": "끊임없이 배우고 성장하며 가치를 만들어내는 개발자(혹은 직무명) [이름]입니다.",
+            "thoughtSignature": "EqQBCqEBAVjVB3tiKKT5zMyZZjc7RNngp3YWlsbYYeV1dCMkcB9pv1Wn3MBayXcRPoYFPrt2ixhyjiklgNybF4YOlC7DQxtYW7Ba0LcP/2wPXCuwh8VwCHZ3ONymROB0ZTm+gp4+2dQf/jS/QIahtcjrwMsFYAcsIqD/6GOMs1EpjHOSET8kLuJAKPhAYd1f46v2W2HG5gbQ2JV7iQser7xWk4Lo5bY="
+          }
+        ],
+        "role": "model"
+      },
+      "finishReason": "STOP",
+      "index": 0
+    }
+  ],
+  "usageMetadata": {
+    "promptTokenCount": 9,
+    "candidatesTokenCount": 26,
+    "totalTokenCount": 35,
+    "promptTokensDetails": [
+      {
+        "modality": "TEXT",
+        "tokenCount": 9
+      }
+    ],
+    "serviceTier": "standard"
+  },
+  "modelVersion": "gemini-3.5-flash-lite",
+  "responseId": "DS8ha-2PB5PH1e8PmaGEuA4"
+}
+```
+
+- 상태 코드: `200`
+- 모델 이름: `"modelVersion": "gemini-3.5-flash-lite"`
+- 사용량: 프롬프트 9토큰, 응답 26토큰, 합계 35토큰
+
+처음 호출한 모델(`gemini-2.5-flash`)은 404가 떠서 응답이 안내한 모델로 바꿔 다시 호출했다.
+오류 원문과 조치는 [troubleshooting.md](troubleshooting.md) 4번에 있다.
+
+### 4-4. 실습 후 키 값 제거
+
+키가 남아 있는 자리를 먼저 찾고 지웠다. 검색할 때 키 값을 명령줄에 적지 않으려고
+패턴을 파일에서 읽게 하고(`-f`), 검출된 파일 이름만 출력했다(`-l`).
+
+```
+$ grep -rlF -f ~/.ai_api_key ~ 2>/dev/null
+/home/ubuntu/.ai_api_key
+
+$ ls -l ~/.bash_history
+ls: cannot access '/home/ubuntu/.bash_history': No such file or directory
+
+$ grep -cF -f ~/.ai_api_key ~/call_once.py
+0
+```
+
+키 값이 들어 있는 파일은 `~/.ai_api_key` 하나뿐이었고, 코드에는 들어 있지 않았다.
+셸 기록 파일은 아예 만들어지지 않았는데, 이번 작업을 모두 SSH로 명령을 넘겨 실행해서
+대화형 셸이 뜨지 않았기 때문이다. 대화형으로 접속해 키를 명령줄에 쳤다면
+`~/.bash_history`에 남았을 것이다.
+
+```
+$ shred -u ~/.ai_api_key
+$ ls -l ~/.ai_api_key
+ls: cannot access '/home/ubuntu/.ai_api_key': No such file or directory
+
+$ ls -la ~
+total 32
+drwxr-x--- 4 ubuntu ubuntu 4096 Dec 15 12:14 .
+drwxr-xr-x 3 root   root   4096 Dec 15 11:54 ..
+-rw-r--r-- 1 ubuntu ubuntu  220 Feb 13  2026 .bash_logout
+-rw-r--r-- 1 ubuntu ubuntu 3771 Feb 13  2026 .bashrc
+drwx------ 2 ubuntu ubuntu 4096 Dec 15 11:56 .cache
+-rw-r--r-- 1 ubuntu ubuntu  807 Feb 13  2026 .profile
+drwx------ 2 ubuntu ubuntu 4096 Dec 15 11:54 .ssh
+-rw-r--r-- 1 ubuntu ubuntu 2084 Dec 15 12:13 call_once.py
+```
+
+`rm` 대신 `shred -u`를 쓴 이유는 파일 내용을 덮어쓰고 지우기 때문이다. 다만 이 인스턴스의
+EBS 볼륨은 실습이 끝나면 통째로 삭제하므로 어느 쪽이든 결과는 같다.
+환경변수는 그 셸 세션에만 있었으므로 접속이 끊기면서 같이 사라진다.
