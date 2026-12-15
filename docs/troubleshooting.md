@@ -123,3 +123,53 @@ IAM 정책이 모자라서가 아니라 상위 조직이 걸어 둔 서비스 �
 2. 실습을 길게 끌지 않고 인스턴스를 바로 정리하는 쪽으로 비용을 관리했다.
 
 예산 알림 자체는 설정하지 못했으므로, 못 했다는 사실과 위 오류 원문을 그대로 남긴다.
+
+## 4. AI API 호출이 404로 거부됨 (모델이 신규 사용자에게 닫힘)
+
+**상황**
+
+인스턴스 안에서 `call_once.py`를 처음 실행했을 때, 키는 정상인데 404가 돌아왔다.
+바로 앞에서 모델 목록 조회(`GET /v1beta/models`)는 200으로 성공했기 때문에 키 문제는
+아니라고 볼 수 있었다.
+
+**오류 메시지 원문**
+
+```
+$ python3 call_once.py
+[요청] 한 문장으로 자기소개를 써 주세요
+[상태 코드] 404
+[응답 본문 원문]
+{
+  "error": {
+    "code": 404,
+    "message": "This model models/gemini-2.5-flash is no longer available to new users. Please update your code to use models/gemini-3.5-flash-lite for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started).",
+    "status": "NOT_FOUND"
+  }
+}
+```
+
+**원인**
+
+상태 코드부터 읽으면 401(키 문제)도 403(권한·크레딧 문제)도 429(한도 초과)도 아닌
+404였다. 404는 가리킨 대상이 없다는 뜻이고, 메시지가 그 대상이 모델
+`models/gemini-2.5-flash`이며 신규 사용자에게는 더 이상 열려 있지 않다고 알려 줬다.
+스크립트에 적어 둔 기본 모델 이름이 이미 닫힌 모델이었던 것이다.
+
+모델 목록 조회가 200이었던 것과 호출이 404인 것이 어긋나 보이는데, 목록에 이름이
+올라와 있는 것과 내 키로 그 모델을 호출할 수 있는 것이 다르기 때문이다.
+
+**조치**
+
+오류 메시지가 직접 지목한 `gemini-3.5-flash-lite`로 바꿔 다시 호출했더니 200이 돌아왔다.
+먼저 환경변수로만 바꿔 확인하고, 되는 것을 보고 스크립트의 기본값을 고쳤다.
+
+```
+$ AI_MODEL=gemini-3.5-flash-lite python3 call_once.py
+[요청] 한 문장으로 자기소개를 써 주세요
+[상태 코드] 200
+...
+  "modelVersion": "gemini-3.5-flash-lite",
+```
+
+모델 이름을 코드에 고정하지 않고 `os.environ.get("AI_MODEL", ...)`로 환경변수에서
+덮어쓸 수 있게 해 둔 덕분에, 코드를 고치기 전에 한 줄로 시험해 볼 수 있었다.
