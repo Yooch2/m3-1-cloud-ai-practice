@@ -72,3 +72,146 @@ codyssey-practice
 
 `Arn`이 `user/codyssey-practice`로 끝나므로 루트가 아니라 실습용 IAM 사용자로 접근한 것이
 맞다. 루트로 접근했다면 ARN이 `arn:aws:iam::344530146249:root`로 나온다.
+
+## 2. 인스턴스 생성과 키 접속
+
+### 2-1. 생성한 인스턴스
+
+콘솔의 인스턴스 시작 마법사로 만들었다. 미션 지정대로 유형은 `t3.micro`,
+운영체제는 Ubuntu LTS를 골랐다.
+
+```
+$ aws ec2 describe-instances --region ap-northeast-2 \
+    --query 'Reservations[].Instances[].{ID:InstanceId,State:State.Name,Type:InstanceType,AZ:Placement.AvailabilityZone,Launch:LaunchTime,PublicIP:PublicIpAddress,PrivateIP:PrivateIpAddress,Key:KeyName,AMI:ImageId,SG:SecurityGroups[0].GroupName,SGID:SecurityGroups[0].GroupId}'
+[
+    {
+        "ID": "i-06220d0c26746d45d",
+        "State": "running",
+        "Type": "t3.micro",
+        "AZ": "ap-northeast-2c",
+        "Launch": "2026-12-15T11:54:35+00:00",
+        "PublicIP": "15.164.169.222",
+        "PrivateIP": "172.31.43.246",
+        "Key": "m3-1-key",
+        "AMI": "ami-092b1329d209924aa",
+        "SG": "m3-1-sg",
+        "SGID": "sg-0846473d2c2017ddc"
+    }
+]
+```
+
+- 인스턴스 식별자: `i-06220d0c26746d45d`
+- 시작 시각: 2026-12-15T11:54:35Z (2026-12-15 20:54:35 KST)
+
+사용한 AMI가 Ubuntu LTS가 맞는지 이름으로 확인했다.
+
+```
+$ aws ec2 describe-images --region ap-northeast-2 --image-ids ami-092b1329d209924aa \
+    --query 'Images[].{Name:Name,Arch:Architecture}'
+[
+    {
+        "Name": "ubuntu/images/hvm-ssd-gp3/ubuntu-resolute-26.04-amd64-server-20261211",
+        "Arch": "x86_64"
+    }
+]
+```
+
+연결된 EBS 볼륨이다. 미션 개발 환경이 8~10GiB라서 기본값 8GiB를 그대로 썼다.
+
+```
+$ aws ec2 describe-volumes --region ap-northeast-2 \
+    --filters Name=attachment.instance-id,Values=i-06220d0c26746d45d \
+    --query 'Volumes[].{ID:VolumeId,Size:Size,Type:VolumeType,Created:CreateTime,State:State}'
+[
+    {
+        "ID": "vol-0852c78013c3cccff",
+        "Size": 8,
+        "Type": "gp3",
+        "Created": "2026-12-15T11:54:36.352000+00:00",
+        "State": "in-use"
+    }
+]
+```
+
+### 2-2. 키페어
+
+```
+$ aws ec2 describe-key-pairs --region ap-northeast-2 --key-names m3-1-key \
+    --query 'KeyPairs[].{Name:KeyName,ID:KeyPairId,Created:CreateTime,Type:KeyType}'
+[
+    {
+        "Name": "m3-1-key",
+        "ID": "key-0a7fe774971a83090",
+        "Created": "2026-12-15T11:51:56.252000+00:00",
+        "Type": "rsa"
+    }
+]
+```
+
+- 이름: `m3-1-key` (키페어 ID `key-0a7fe774971a83090`)
+- 생성 시각: 2026-12-15T11:51:56Z (2026-12-15 20:51:56 KST)
+- 보관 위치: 내 노트북의 `~/.ssh/` 아래에 두었다. 마법사에서 받으면 브라우저 다운로드
+  폴더에 떨어지는데, 거기는 다른 파일과 섞이고 실수로 옮기거나 지우기 쉬워서 SSH 키를
+  모아 두는 `~/.ssh/`로 옮겼다. 프라이빗 키는 다시 받을 수 없으므로 이 저장소에는
+  올리지 않았고 `.gitignore`에 `*.pem`을 넣어 실수로 커밋되지 않게 막았다.
+
+### 2-3. 접속 전 확인 — 키 파일 권한
+
+처음 받은 상태 그대로는 접속이 거부됐다. 오류 원문과 조치는
+[troubleshooting.md](troubleshooting.md) 1번에 적었다. 권한을 고친 뒤의 상태다.
+
+```
+$ ls -l ~/.ssh/m3-1-key.pem
+-r--------@ 1 ych  staff  1678 12월 15 20:51 /Users/ych/.ssh/m3-1-key.pem
+```
+
+소유자에게 읽기만 남기고(400) 그룹과 다른 사용자의 권한은 모두 없앴다.
+
+### 2-4. 접속 전 확인 — 보안 그룹 SSH 22/tcp 허용 출처
+
+```
+$ aws ec2 describe-security-groups --region ap-northeast-2 --group-ids sg-0846473d2c2017ddc \
+    --query 'SecurityGroups[].IpPermissions[].{Proto:IpProtocol,From:FromPort,To:ToPort,Cidr:IpRanges[].CidrIp}'
+[
+    {
+        "Proto": "tcp",
+        "From": 22,
+        "To": 22,
+        "Cidr": [
+            "112.166.158.21/32"
+        ]
+    }
+]
+```
+
+인바운드 규칙은 22/tcp 하나뿐이고 출처가 `112.166.158.21/32`다. 내 노트북의 공인 IP와
+같은지 따로 확인했다.
+
+```
+$ curl -s https://checkip.amazonaws.com
+112.166.158.21
+```
+
+`/32`는 주소 하나만 가리키므로 이 IP에서만 SSH가 열려 있다. `0.0.0.0/0`으로 두면
+인터넷 전체에서 22번 포트에 접근할 수 있게 되어 로그인 시도를 계속 받게 된다.
+
+### 2-5. 원격 접속 후 명령어 실행
+
+```
+$ ssh -i ~/.ssh/m3-1-key.pem ubuntu@15.164.169.222
+Warning: Permanently added '15.164.169.222' (ED25519) to the list of known hosts.
+$ hostname
+ip-172-31-43-246
+$ whoami
+ubuntu
+$ cat /etc/os-release | head -3
+PRETTY_NAME="Ubuntu 26.04.1 LTS"
+NAME="Ubuntu"
+VERSION_ID="26.04"
+$ uptime
+ 11:56:16 up 1 min,  1 user,  load average: 0.08, 0.05, 0.01
+```
+
+`hostname`이 `ip-172-31-43-246`으로 나오는데 앞에서 조회한 프라이빗 IP `172.31.43.246`과
+같다. 내 노트북이 아니라 인스턴스 안에서 실행한 것이 이 값으로 확인된다.
+접속 계정은 Ubuntu 이미지의 기본 계정인 `ubuntu`다.
