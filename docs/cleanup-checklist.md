@@ -160,7 +160,64 @@ $ aws iam delete-user --user-name codyssey-practice
 
 ## 4. 정리 후 다시 조회한 결과
 
-### 인스턴스
+### 4-1. 콘솔 목록 화면
+
+콘솔의 각 목록에서 개수 표시와 상태를 옮겨 적었다.
+
+```
+EC2 > 인스턴스
+  인스턴스 (2)
+  m3-1-practice   i-06220d0c26746d45d   종료됨    t3.micro   ap-northeast-2c   퍼블릭 IPv4 주소 –
+  m3-2-web        i-0d0ada21ca43533ce   실행 중   t3.micro   ap-northeast-2a   54.180.246.159
+
+EC2 > 볼륨
+  볼륨 (1)
+  m3-2-web-root   vol-01a3d9f5365fe94ab   gp3   8 GiB   2026/12/15 21:47 GMT+9
+
+EC2 > 키 페어
+  키 페어 (5)
+  cloud-key        rsa   2026/09/22 15:05 GMT+9
+  MyFirstKepair    rsa   2026/09/15 13:07 GMT+9
+  WindowsKeyPair   rsa   2026/09/15 15:41 GMT+9
+  m3-2-key         rsa   2026/12/15 21:47 GMT+9
+  cloudclasskey    rsa   2026/09/08 15:17 GMT+9
+
+EC2 > 보안 그룹
+  보안 그룹 (9)
+  sg-0d1bc8ef361d1583c   default
+  sg-0bd79458701357c55   default
+  sg-04f94a2a43dc8a7a5   launch-wizard-3
+  sg-0560d97c752f34db7   launch-wizard-5
+  sg-097006cb8ce4ebe35   launch-wizard-6
+  sg-048eb57127eaf3530   launch-wizard-2
+  sg-078d63fc2420209a2   launch-wizard-4
+  sg-05b28a66f73927067   m3-2-web-sg
+  sg-036063ae50c9494f8   launch-wizard-1
+```
+
+읽는 법은 자원마다 다르다.
+
+| 자원 | 어떻게 확인했나 |
+|---|---|
+| 인스턴스 | 개수가 아니라 **상태**로 확인. `m3-1-practice`가 `종료됨`이고 퍼블릭 IPv4 칸이 비어 있다 |
+| EBS 볼륨 | 목록에 이번 미션의 `vol-0852c78013c3cccff`가 **없다** |
+| 키 페어 | 목록에 `m3-1-key`가 **없다** |
+| 보안 그룹 | 목록에 `m3-1-sg`가 **없다**. 기본 보안 그룹 `default`는 계정에 원래 있어 지울 수 없다 |
+| 공인 IPv4 주소 | 조회할 목록이 없으므로 인스턴스의 `종료됨` 상태와 빈 퍼블릭 IPv4 칸으로 대신 확인 |
+
+개수가 0이 되지 않는 이유는 두 가지다. 하나는 종료한 인스턴스가 한동안 `종료됨` 상태로
+목록에 남기 때문이고, 다른 하나는 이 계정에 **이번 미션과 무관한 자원이 함께 있기**
+때문이다. `cloud-key`, `MyFirstKepair`, `WindowsKeyPair`, `cloudclasskey`와
+`launch-wizard-*` 보안 그룹은 전부터 있던 것이고, 이름이 `m3-2-`로 시작하는
+인스턴스·볼륨·키페어·보안 그룹은 이 미션을 끝낸 뒤(2026-12-15 21:47) 다음 미션을 하면서
+만든 것이다. 아래 4-2의 명령 출력은 정리 직후에 조회한 것이라 그때는 볼륨이 0개,
+키페어가 4개, 보안 그룹이 7개였다. **조회 시점이 다르면 개수는 달라지지만, 이번 미션에서
+만든 자원이 하나도 남아 있지 않다는 결과는 같다.**
+
+### 4-2. 명령으로 조회한 결과 (정리 직후)
+
+
+#### 인스턴스
 
 ```
 $ aws ec2 describe-instances --region ap-northeast-2 --instance-ids i-06220d0c26746d45d \
@@ -176,7 +233,7 @@ $ aws ec2 describe-instances --region ap-northeast-2 \
 종료한 인스턴스는 한동안 `terminated` 상태로 목록에 남는다. 그래서 목록 개수가 아니라
 상태로 확인했고, 실행 중이거나 중지 상태인 인스턴스는 0개다.
 
-### EBS 볼륨
+#### EBS 볼륨
 
 ```
 $ aws ec2 describe-volumes --region ap-northeast-2 --volume-ids vol-0852c78013c3cccff
@@ -189,7 +246,7 @@ $ aws ec2 describe-volumes --region ap-northeast-2 --query 'length(Volumes)' --o
 
 인스턴스 종료와 함께 자동으로 삭제됐고, 이 리전에 남은 볼륨은 0개다.
 
-### 키페어
+#### 키페어
 
 ```
 $ aws ec2 describe-key-pairs --region ap-northeast-2 --key-names m3-1-key
@@ -203,7 +260,7 @@ cloud-key	MyFirstKepair	WindowsKeyPair	cloudclasskey
 목록에 남은 키페어 4개는 이번 미션과 무관하게 전부터 이 계정에 있던 것이고, 이번에 만든
 `m3-1-key`는 목록에 없다.
 
-### 보안 그룹
+#### 보안 그룹
 
 ```
 $ aws ec2 describe-security-groups --region ap-northeast-2 --group-ids sg-0846473d2c2017ddc
@@ -217,7 +274,7 @@ default	launch-wizard-3	launch-wizard-5	launch-wizard-6	launch-wizard-2	launch-w
 기본 보안 그룹 `default`는 계정에 원래 있는 것이라 지울 수 없고, `launch-wizard-*` 6개도
 전부터 있던 것이다. 이번에 만든 `m3-1-sg`가 목록에 없는 것으로 정리를 확인했다.
 
-### 공인 IPv4 주소와 Elastic IP
+#### 공인 IPv4 주소와 Elastic IP
 
 ```
 $ aws ec2 describe-instances --region ap-northeast-2 --instance-ids i-06220d0c26746d45d \
@@ -238,7 +295,7 @@ $ aws ec2 describe-addresses --region ap-northeast-2 --query 'length(Addresses)'
 `PublicIpAddress`가 `null`이므로 주소는 회수됐다. Elastic IP는 애초에 할당하지 않았고
 남은 것도 0개다.
 
-### IAM 사용자
+#### IAM 사용자
 
 ```
 $ aws iam get-user --user-name codyssey-practice
@@ -253,8 +310,23 @@ ych
 
 ## 5. CloudTrail 이벤트 기록
 
-이 인스턴스를 리소스 이름으로 걸어 이벤트를 찾았다. 미션이 요구한 생성과 종료 이벤트
-2건이다.
+콘솔의 CloudTrail 이벤트 기록에서 리소스 이름으로 이 인스턴스를 걸어 조회한 화면이다.
+
+```
+CloudTrail > 이벤트 기록 (속성 조회: 리소스 이름 = i-06220d0c26746d45d)
+  이벤트 기록 (4)
+  TerminateInstances   12월 15, 2026, 21:21:41 (UTC+09:00)   codyssey-practice   ec2.amazonaws.com   AWS::EC2::Instance   i-06220d0c26746d45d
+  StartInstances       12월 15, 2026, 21:17:02 (UTC+09:00)   ych                 ec2.amazonaws.com   AWS::EC2::Instance   i-06220d0c26746d45d
+  StopInstances        12월 15, 2026, 21:16:21 (UTC+09:00)   ych                 ec2.amazonaws.com   AWS::EC2::Instance   i-06220d0c26746d45d
+  RunInstances         12월 15, 2026, 20:54:35 (UTC+09:00)   codyssey-practice   ec2.amazonaws.com   AWS::EC2::Snapshot, AW...   snap-057bfda6e8a5b8794, vpc-0f51047f1605d372b, ami-092b1329d209924aa, eni-0ec21012354829509, i-06220d0c26746d45d, m3-1-key, sg-0846473d2c2017ddc, m3-1...
+```
+
+`RunInstances` 한 건의 리소스 이름 칸에 인스턴스뿐 아니라 스냅샷, VPC, AMI, 네트워크
+인터페이스, 키페어 `m3-1-key`, 보안 그룹 `sg-0846473d2c2017ddc`가 함께 들어 있다.
+인스턴스를 한 번 시작할 때 여러 자원이 같이 만들어진다는 뜻이고, 정리할 때 무엇을 찾아
+지워야 하는지도 이 목록이 알려 준다.
+
+같은 내용을 명령으로도 조회했다. 미션이 요구한 생성과 종료 이벤트 2건이다.
 
 ```
 $ aws cloudtrail lookup-events --region ap-northeast-2 \
