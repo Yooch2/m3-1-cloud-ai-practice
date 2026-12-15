@@ -190,3 +190,60 @@ $ aws ec2 describe-addresses --region ap-northeast-2 --query 'length(Addresses)'
 공인 IPv4 주소는 따로 조회할 목록이 없어서 인스턴스의 종료 상태로 대신 확인했다.
 `PublicIpAddress`가 `null`이므로 주소는 회수됐다. Elastic IP는 애초에 할당하지 않았고
 남은 것도 0개다.
+
+## 5. CloudTrail 이벤트 기록
+
+이 인스턴스를 리소스 이름으로 걸어 이벤트를 찾았다. 미션이 요구한 생성과 종료 이벤트
+2건이다.
+
+```
+$ aws cloudtrail lookup-events --region ap-northeast-2 \
+    --lookup-attributes AttributeKey=ResourceName,AttributeValue=i-06220d0c26746d45d \
+    --query 'Events[?EventName==`RunInstances` || EventName==`TerminateInstances`].{Time:EventTime,Event:EventName,User:Username,Resource:Resources[?ResourceType==`AWS::EC2::Instance`].ResourceName|[0]}' \
+    --output table
+-------------------------------------------------------------------------------------------------
+|                                         LookupEvents                                          |
++--------------------+----------------------+-----------------------------+---------------------+
+|        Event       |      Resource        |            Time             |        User         |
++--------------------+----------------------+-----------------------------+---------------------+
+|  TerminateInstances|  i-06220d0c26746d45d |  2026-12-15T21:21:41+09:00  |  codyssey-practice  |
+|  RunInstances      |  i-06220d0c26746d45d |  2026-12-15T20:54:35+09:00  |  codyssey-practice  |
++--------------------+----------------------+-----------------------------+---------------------+
+```
+
+| 이벤트 | 시각 (KST) | 사용자 | 인스턴스 ID |
+|---|---|---|---|
+| `RunInstances` | 2026-12-15 20:54:35 | `codyssey-practice` | `i-06220d0c26746d45d` |
+| `TerminateInstances` | 2026-12-15 21:21:41 | `codyssey-practice` | `i-06220d0c26746d45d` |
+
+`RunInstances`의 시각 20:54:35은 앞에서 조회한 인스턴스의 `LaunchTime`
+`2026-12-15T11:54:35Z`와 같은 시각이다(UTC와 KST 차이 9시간).
+
+### 같은 인스턴스의 다른 이벤트
+
+이름으로 거르지 않고 이 인스턴스의 이벤트를 전부 보면 4건이 나온다.
+
+```
+$ aws cloudtrail lookup-events --region ap-northeast-2 \
+    --lookup-attributes AttributeKey=ResourceName,AttributeValue=i-06220d0c26746d45d \
+    --query 'Events[].{Time:EventTime,Event:EventName,User:Username}' --output table
+--------------------------------------------------------------------------
+|                              LookupEvents                              |
++--------------------+-----------------------------+---------------------+
+|        Event       |            Time             |        User         |
++--------------------+-----------------------------+---------------------+
+|  TerminateInstances|  2026-12-15T21:21:41+09:00  |  codyssey-practice  |
+|  StartInstances    |  2026-12-15T21:17:02+09:00  |  ych                |
+|  StopInstances     |  2026-12-15T21:16:21+09:00  |  ych                |
+|  RunInstances      |  2026-12-15T20:54:35+09:00  |  codyssey-practice  |
++--------------------+-----------------------------+---------------------+
+```
+
+가운데 두 건은 보너스 과제로 인스턴스를 껐다 켠 기록이고, 사용자가 `ych`로 찍혀 있다.
+이 계정에 원래 있던 관리자 권한 사용자이고, 내 노트북 AWS CLI에 설정돼 있던 프로필이
+그 사용자라서 중지와 시작을 그 프로필로 실행했기 때문이다. 미션이 기록을 요구한 생성과
+종료는 실습용 사용자 `codyssey-practice`로 했다.
+
+같은 인스턴스를 건드려도 누가 했는지가 이벤트마다 따로 남는다는 것이 이 출력에서 드러난다.
+CloudTrail을 보면 "누가, 언제, 무엇을" 했는지 추적할 수 있다는 뜻이고, 반대로 말하면
+권한을 나눠 두지 않으면 사고가 났을 때 책임 소재를 가리기 어렵다는 뜻이기도 하다.
