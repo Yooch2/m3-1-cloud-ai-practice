@@ -7,11 +7,11 @@
 
 | 자원 | 식별자 | 생성 시각 | 과금 시작 시점 | 정리 후 조회 결과 |
 |---|---|---|---|---|
-| EC2 인스턴스 | `i-06220d0c26746d45d` | 2026-12-15T11:54:35Z (20:54:35 KST) | 실행 상태가 된 때부터 초 단위로 과금 (최소 1분). 중지하면 멈춤 | (정리 후 기록) |
-| 키페어 | `m3-1-key` (`key-0a7fe774971a83090`) | 2026-12-15T11:51:56Z (20:51:56 KST) | 과금 없음 | (정리 후 기록) |
-| EBS 볼륨 | `vol-0852c78013c3cccff` (8GiB, gp3) | 2026-12-15T11:54:36Z (20:54:36 KST) | 만들어진 때부터 지울 때까지. 인스턴스를 꺼 둬도 계속 나감 | (정리 후 기록) |
-| 보안 그룹 | `m3-1-sg` (`sg-0846473d2c2017ddc`) | 해당 없음 | 과금 없음 | (정리 후 기록) |
-| 공인 IPv4 주소 | `43.201.99.182` | 해당 없음 | 할당된 때부터 시간당 과금 | (정리 후 기록) |
+| EC2 인스턴스 | `i-06220d0c26746d45d` | 2026-12-15T11:54:35Z (20:54:35 KST) | 실행 상태가 된 때부터 초 단위로 과금 (최소 1분). 중지하면 멈춤 | `terminated` (종료됨 상태로 목록에 남음) |
+| 키페어 | `m3-1-key` (`key-0a7fe774971a83090`) | 2026-12-15T11:51:56Z (20:51:56 KST) | 과금 없음 | `InvalidKeyPair.NotFound` — 조회되지 않음 |
+| EBS 볼륨 | `vol-0852c78013c3cccff` (8GiB, gp3) | 2026-12-15T11:54:36Z (20:54:36 KST) | 만들어진 때부터 지울 때까지. 인스턴스를 꺼 둬도 계속 나감 | `InvalidVolume.NotFound` — 볼륨 목록 0개 |
+| 보안 그룹 | `m3-1-sg` (`sg-0846473d2c2017ddc`) | 해당 없음 | 과금 없음 | `InvalidGroup.NotFound` — 조회되지 않음 |
+| 공인 IPv4 주소 | `43.201.99.182` | 해당 없음 | 할당된 때부터 시간당 과금 | 인스턴스 종료로 회수됨. `PublicIpAddress`가 `null` |
 
 - 보안 그룹 생성 시각을 `해당 없음`으로 적은 이유는 조회 출력에 시각 필드가 아예 없기
   때문이다. 확인한 필드 목록은 `['Description', 'GroupId', 'GroupName', 'IpPermissions',
@@ -66,3 +66,127 @@ Elastic IP를 받아 두고 아무 데도 안 붙여 놔도 요금이 똑같이 
 이번 실습의 실제 비용은 인스턴스를 약 25분 켜 둔 기준으로 계산하면
 인스턴스 $0.013 × 0.42시간 ≈ $0.005, 볼륨 8GiB × $0.0912 ÷ 720시간 × 0.42시간 ≈ $0.0004,
 공인 IPv4 $0.005 × 0.42시간 ≈ $0.002로 합계 약 $0.008(원화 10원대)이다.
+
+## 3. 정리 과정
+
+인스턴스 종료는 콘솔에서 실습용 사용자 `codyssey-practice`로 했다. 생성을 그 사용자로
+했으니 종료도 같은 사용자로 해야 CloudTrail 기록의 앞뒤가 맞기 때문이다.
+
+종료 전에 루트 볼륨의 자동 삭제 설정부터 확인했다. 이 값이 `false`면 인스턴스를 지워도
+볼륨만 남아 계속 과금되기 때문이다.
+
+```
+$ aws ec2 describe-instances --region ap-northeast-2 --instance-ids i-06220d0c26746d45d \
+    --query 'Reservations[].Instances[].BlockDeviceMappings[].{Device:DeviceName,Vol:Ebs.VolumeId,DeleteOnTermination:Ebs.DeleteOnTermination,Attached:Ebs.AttachTime}'
+[
+    {
+        "Device": "/dev/sda1",
+        "Vol": "vol-0852c78013c3cccff",
+        "DeleteOnTermination": true,
+        "Attached": "2026-12-15T11:54:36+00:00"
+    }
+]
+```
+
+종료한 뒤 키페어와 보안 그룹을 지웠다.
+
+```
+$ aws ec2 delete-key-pair --region ap-northeast-2 --key-name m3-1-key
+{
+    "Return": true,
+    "KeyPairId": "key-0a7fe774971a83090"
+}
+
+$ aws ec2 delete-security-group --region ap-northeast-2 --group-id sg-0846473d2c2017ddc
+```
+
+로컬에 받아 둔 프라이빗 키 파일도 지웠다. 클라우드에 등록된 키페어만 지우고 로컬 파일을
+남겨 두면, 그 파일이 더는 쓸 데가 없으면서 유출 위험만 남기 때문이다.
+
+```
+$ ls -l ~/.ssh/m3-1-key.pem
+-r--------@ 1 ych  staff  1678 12월 15 20:51 /Users/ych/.ssh/m3-1-key.pem
+$ rm -f ~/.ssh/m3-1-key.pem
+$ ls -l ~/.ssh/m3-1-key.pem
+ls: /Users/ych/.ssh/m3-1-key.pem: No such file or directory
+```
+
+## 4. 정리 후 다시 조회한 결과
+
+### 인스턴스
+
+```
+$ aws ec2 describe-instances --region ap-northeast-2 --instance-ids i-06220d0c26746d45d \
+    --query 'Reservations[].Instances[].[InstanceId,State.Name]' --output text
+i-06220d0c26746d45d	terminated
+
+$ aws ec2 describe-instances --region ap-northeast-2 \
+    --filters Name=instance-state-name,Values=pending,running,stopping,stopped \
+    --query 'length(Reservations[].Instances[])' --output text
+0
+```
+
+종료한 인스턴스는 한동안 `terminated` 상태로 목록에 남는다. 그래서 목록 개수가 아니라
+상태로 확인했고, 실행 중이거나 중지 상태인 인스턴스는 0개다.
+
+### EBS 볼륨
+
+```
+$ aws ec2 describe-volumes --region ap-northeast-2 --volume-ids vol-0852c78013c3cccff
+An error occurred (InvalidVolume.NotFound) when calling the DescribeVolumes operation:
+The volume 'vol-0852c78013c3cccff' does not exist.
+
+$ aws ec2 describe-volumes --region ap-northeast-2 --query 'length(Volumes)' --output text
+0
+```
+
+인스턴스 종료와 함께 자동으로 삭제됐고, 이 리전에 남은 볼륨은 0개다.
+
+### 키페어
+
+```
+$ aws ec2 describe-key-pairs --region ap-northeast-2 --key-names m3-1-key
+An error occurred (InvalidKeyPair.NotFound) when calling the DescribeKeyPairs operation:
+The key pair 'm3-1-key' does not exist
+
+$ aws ec2 describe-key-pairs --region ap-northeast-2 --query 'KeyPairs[].KeyName' --output text
+cloud-key	MyFirstKepair	WindowsKeyPair	cloudclasskey
+```
+
+목록에 남은 키페어 4개는 이번 미션과 무관하게 전부터 이 계정에 있던 것이고, 이번에 만든
+`m3-1-key`는 목록에 없다.
+
+### 보안 그룹
+
+```
+$ aws ec2 describe-security-groups --region ap-northeast-2 --group-ids sg-0846473d2c2017ddc
+An error occurred (InvalidGroup.NotFound) when calling the DescribeSecurityGroups operation:
+The security group 'sg-0846473d2c2017ddc' does not exist
+
+$ aws ec2 describe-security-groups --region ap-northeast-2 --query 'SecurityGroups[].GroupName' --output text
+default	launch-wizard-3	launch-wizard-5	launch-wizard-6	launch-wizard-2	launch-wizard-4	launch-wizard-1
+```
+
+기본 보안 그룹 `default`는 계정에 원래 있는 것이라 지울 수 없고, `launch-wizard-*` 6개도
+전부터 있던 것이다. 이번에 만든 `m3-1-sg`가 목록에 없는 것으로 정리를 확인했다.
+
+### 공인 IPv4 주소와 Elastic IP
+
+```
+$ aws ec2 describe-instances --region ap-northeast-2 --instance-ids i-06220d0c26746d45d \
+    --query 'Reservations[].Instances[].{ID:InstanceId,State:State.Name,PublicIP:PublicIpAddress}'
+[
+    {
+        "ID": "i-06220d0c26746d45d",
+        "State": "terminated",
+        "PublicIP": null
+    }
+]
+
+$ aws ec2 describe-addresses --region ap-northeast-2 --query 'length(Addresses)' --output text
+0
+```
+
+공인 IPv4 주소는 따로 조회할 목록이 없어서 인스턴스의 종료 상태로 대신 확인했다.
+`PublicIpAddress`가 `null`이므로 주소는 회수됐다. Elastic IP는 애초에 할당하지 않았고
+남은 것도 0개다.
