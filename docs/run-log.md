@@ -215,3 +215,100 @@ $ uptime
 `hostname`이 `ip-172-31-43-246`으로 나오는데 앞에서 조회한 프라이빗 IP `172.31.43.246`과
 같다. 내 노트북이 아니라 인스턴스 안에서 실행한 것이 이 값으로 확인된다.
 접속 계정은 Ubuntu 이미지의 기본 계정인 `ubuntu`다.
+
+## 3. 인스턴스 내부 응답 확인
+
+웹 서버는 Nginx를 골랐다. Ubuntu 저장소에 패키지가 있어서 설치 한 번으로 서비스 등록까지
+끝나고, 기본 문서 루트(`/var/www/html`)에 파일만 두면 바로 응답하기 때문이다.
+
+### 3-1. 설치와 실행
+
+```
+$ sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nginx
+$ nginx -v
+nginx version: nginx/1.28.3 (Ubuntu)
+```
+
+패키지 설치만으로 서비스가 시작되고 부팅 시 자동 시작까지 켜져서 `systemctl start`를
+따로 치지 않아도 됐다.
+
+```
+$ systemctl is-active nginx
+active
+
+$ systemctl status nginx --no-pager | head -6
+● nginx.service - A high performance web server and a reverse proxy server
+     Loaded: loaded (/usr/lib/systemd/system/nginx.service; enabled; preset: enabled)
+     Active: active (running) since Tue 2026-12-15 11:58:35 UTC; 26s ago
+ Invocation: f620d46801694a6d9502833b331cc848
+       Docs: man:nginx(8)
+    Process: 1652 ExecStartPre=/usr/sbin/nginx -t -q -g daemon on; master_process on; (code=exited, status=0/SUCCESS)
+```
+
+80번 포트를 실제로 듣고 있는지도 확인했다.
+
+```
+$ ss -tlnp | grep :80
+LISTEN 0      511          0.0.0.0:80        0.0.0.0:*
+LISTEN 0      511             [::]:80           [::]:*
+```
+
+### 3-2. 응답할 페이지 구성
+
+기본 안내 페이지 대신 이 실습용 페이지를 문서 루트에 두었다.
+
+```
+$ sudo tee /var/www/html/index.html > /dev/null <<'HTML'
+<!DOCTYPE html>
+<html lang="ko">
+<head><meta charset="utf-8"><title>m3-1 practice</title></head>
+<body>
+  <h1>m3-1 practice server</h1>
+  <p>EC2 t3.micro / Ubuntu 26.04 LTS / nginx</p>
+</body>
+</html>
+HTML
+
+$ ls -l /var/www/html/index.html
+-rw-r--r-- 1 root root 201 Dec 15 11:58 /var/www/html/index.html
+```
+
+### 3-3. HTTP 200 응답 확인
+
+인스턴스 안에서 자기 자신에게 요청했다.
+
+```
+$ curl -sI http://localhost
+HTTP/1.1 200 OK
+Server: nginx/1.28.3 (Ubuntu)
+Date: Tue, 15 Dec 2026 11:59:01 GMT
+Content-Type: text/html
+Content-Length: 201
+Last-Modified: Tue, 15 Dec 2026 11:58:47 GMT
+Connection: keep-alive
+ETag: "6b212b77-c9"
+Accept-Ranges: bytes
+```
+
+- 상태줄: `HTTP/1.1 200 OK`
+- Server 줄: `Server: nginx/1.28.3 (Ubuntu)`
+- `Content-Length: 201`이 방금 둔 `index.html`의 크기(201바이트)와 같아서, 기본 안내
+  페이지가 아니라 내가 둔 페이지가 응답된 것이 확인된다.
+
+본문도 받아서 확인했다.
+
+```
+$ curl -s http://localhost
+<!DOCTYPE html>
+<html lang="ko">
+<head><meta charset="utf-8"><title>m3-1 practice</title></head>
+<body>
+  <h1>m3-1 practice server</h1>
+  <p>EC2 t3.micro / Ubuntu 26.04 LTS / nginx</p>
+</body>
+</html>
+```
+
+확인은 `http://localhost`로만 했고 보안 그룹에 80번 포트는 열지 않았다. 미션이 요구한
+것이 인스턴스 내부에서의 응답 확인이고, 외부에 열 필요가 없는 포트를 열어 두면 그만큼
+공격받을 자리가 늘기 때문이다. 그래서 인바운드는 내 IP의 22번 하나만 열려 있다.
