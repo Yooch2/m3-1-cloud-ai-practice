@@ -14,7 +14,7 @@ import urllib.error
 import urllib.request
 
 API_KEY = os.environ.get("AI_API_KEY")
-MODEL = os.environ.get("AI_MODEL", "gemini-2.5-flash")
+MODEL = os.environ.get("AI_MODEL", "gemini-3.5-flash-lite")
 PROMPT = "한 문장으로 자기소개를 써 주세요"
 
 URL = f"https://generativelanguage.googleapis.com/v1beta/models/{MODEL}:generateContent"
