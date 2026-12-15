@@ -12,6 +12,7 @@
 | EBS 볼륨 | `vol-0852c78013c3cccff` (8GiB, gp3) | 2026-12-15T11:54:36Z (20:54:36 KST) | 만들어진 때부터 지울 때까지. 인스턴스를 꺼 둬도 계속 나감 | `InvalidVolume.NotFound` — 볼륨 목록 0개 |
 | 보안 그룹 | `m3-1-sg` (`sg-0846473d2c2017ddc`) | 해당 없음 | 과금 없음 | `InvalidGroup.NotFound` — 조회되지 않음 |
 | 공인 IPv4 주소 | `43.201.99.182` | 해당 없음 | 할당된 때부터 시간당 과금 | 인스턴스 종료로 회수됨. `PublicIpAddress`가 `null` |
+| IAM 사용자 (추가로 생성) | `codyssey-practice` | 2026-12-14T14:31:08Z (2026-12-14 23:31:08 KST) | 과금 없음 | `NoSuchEntity` — 조회되지 않음 |
 
 - 보안 그룹 생성 시각을 `해당 없음`으로 적은 이유는 조회 출력에 시각 필드가 아예 없기
   때문이다. 확인한 필드 목록은 `['Description', 'GroupId', 'GroupName', 'IpPermissions',
@@ -20,6 +21,8 @@
   생성 시각이 없다. 적은 값 `43.201.99.182`는 보너스 과제로 인스턴스를 껐다 켠 뒤의
   주소다. 처음 받았던 주소는 `15.164.169.222`였고 재시작하면서 회수됐다
   ([run-log.md](run-log.md) 5절 참고).
+- IAM 사용자는 미션 표에 없는 항목이지만 이번 실습을 위해 만든 자원이라 "추가로 생성한 자원"으로 표에 넣었다. 요금은 붙지 않지만 콘솔 로그인 비밀번호와
+  EC2 권한을 가진 계정이라 실습이 끝나면 지우는 것이 맞다고 봤다.
 - Elastic IP(고정 IP)는 할당하지 않았다. 확인한 출력은 아래와 같이 비어 있다.
 
 ```
@@ -130,6 +133,22 @@ $ ls -l ~/.ssh/m3-1-key.pem
 ls: /Users/ych/.ssh/m3-1-key.pem: No such file or directory
 ```
 
+실습용 IAM 사용자도 지웠다. IAM 사용자는 콘솔 로그인 프로필과 연결된 정책을 먼저 떼야
+삭제된다.
+
+```
+$ aws iam delete-login-profile --user-name codyssey-practice
+$ aws iam detach-user-policy --user-name codyssey-practice --policy-arn arn:aws:iam::aws:policy/AmazonEC2FullAccess
+$ aws iam detach-user-policy --user-name codyssey-practice --policy-arn arn:aws:iam::aws:policy/AWSCloudShellFullAccess
+$ aws iam detach-user-policy --user-name codyssey-practice --policy-arn arn:aws:iam::aws:policy/AWSCloudTrail_ReadOnlyAccess
+$ aws iam list-access-keys --user-name codyssey-practice --query 'AccessKeyMetadata[].AccessKeyId' --output text
+
+$ aws iam delete-user --user-name codyssey-practice
+```
+
+액세스 키 조회 결과가 비어 있는 것은 이 사용자에게 장기 액세스 키를 발급한 적이 없기
+때문이다. 콘솔과 CloudShell로만 작업해서 키가 필요 없었다.
+
 ## 4. 정리 후 다시 조회한 결과
 
 ### 인스턴스
@@ -209,6 +228,19 @@ $ aws ec2 describe-addresses --region ap-northeast-2 --query 'length(Addresses)'
 공인 IPv4 주소는 따로 조회할 목록이 없어서 인스턴스의 종료 상태로 대신 확인했다.
 `PublicIpAddress`가 `null`이므로 주소는 회수됐다. Elastic IP는 애초에 할당하지 않았고
 남은 것도 0개다.
+
+### IAM 사용자
+
+```
+$ aws iam get-user --user-name codyssey-practice
+An error occurred (NoSuchEntity) when calling the GetUser operation:
+The user with name codyssey-practice cannot be found.
+
+$ aws iam list-users --query 'Users[].UserName' --output text
+ych
+```
+
+남은 사용자 `ych`는 이 계정에 전부터 있던 관리자 권한 사용자다.
 
 ## 5. CloudTrail 이벤트 기록
 
