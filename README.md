@@ -1,24 +1,59 @@
 # m3-1 클라우드에 내 작업 공간 만들고 AI 붙여 보기
 
-AWS 서울 리전(`ap-northeast-2`)에 EC2 인스턴스 1대를 만들어 SSH로 접속하고,
-웹 서버 응답과 AI API 호출을 확인한 뒤 자원을 정리한 기록이다.
+AWS 서울 리전(`ap-northeast-2`)에 EC2 인스턴스 1대를 만들어 SSH로 접속하고, 인스턴스
+안에서 웹 서버 응답과 AI API 호출을 확인한 뒤 자원을 전부 정리한 기록이다.
+실습일은 2026-12-15이고, 인스턴스는 약 27분 동안 켜 두었다가 종료했다.
 
 ## 문서
 
 | 파일 | 내용 |
 |---|---|
-| [docs/run-log.md](docs/run-log.md) | IAM 사용자 접근, 인스턴스 생성·접속, 웹 서버 응답, AI API 호출 기록 |
-| [docs/cleanup-checklist.md](docs/cleanup-checklist.md) | 자원 목록과 과금 시작 시점, 정리 후 조회 결과, CloudTrail 이벤트 |
-| [docs/troubleshooting.md](docs/troubleshooting.md) | 실습 중 받은 오류 메시지와 그때 한 조치 |
+| [docs/run-log.md](docs/run-log.md) | 실습 전 준비, IAM 사용자 접근, 인스턴스 생성·접속, 웹 서버 응답, AI API 호출, 보너스 과제(재시작 비교) |
+| [docs/cleanup-checklist.md](docs/cleanup-checklist.md) | 자원 목록과 과금 시작 시점, 정리 과정, 정리 후 재조회 결과, CloudTrail 이벤트 |
+| [docs/troubleshooting.md](docs/troubleshooting.md) | 실습 중 받은 오류 메시지 원문과 그때 한 조치 4건 |
+| [call_once.py](call_once.py) | AI API를 한 번 호출해 상태 코드와 응답 본문 원문을 출력하는 스크립트 |
 
 ## 실습 환경
 
-- 클라우드: AWS, 서울 리전 `ap-northeast-2`
-- 인스턴스: EC2 `t3.micro` 1대
-- 웹 서버: Nginx
-- AI API: Google AI Studio (Gemini)
+| 항목 | 값 |
+|---|---|
+| 클라우드 | AWS, 서울 리전 `ap-northeast-2` |
+| 접근 계정 | 실습용 IAM 사용자 `codyssey-practice` (루트 아님) |
+| 인스턴스 | EC2 `t3.micro` 1대, `i-06220d0c26746d45d` |
+| 운영체제 | Ubuntu 26.04.1 LTS (`ami-092b1329d209924aa`) |
+| 스토리지 | EBS gp3 8GiB, `vol-0852c78013c3cccff` |
+| 웹 서버 | Nginx 1.28.3 |
+| 프로그래밍 언어 | Python 3.14.4, 표준 라이브러리만 사용 |
+| AI API | Google AI Studio, 모델 `gemini-3.5-flash-lite` |
+
+## 결과 요약
+
+| 확인한 것 | 결과 |
+|---|---|
+| 루트가 아닌 IAM 사용자로 접근 | `arn:aws:iam::344530146249:user/codyssey-practice` |
+| SSH 22번 허용 출처 | `112.166.158.21/32` (내 노트북 공인 IP 하나만) |
+| 키 파일 권한 | `-r--------` (400) |
+| 인스턴스 내부 HTTP 응답 | `HTTP/1.1 200 OK`, `Server: nginx/1.28.3 (Ubuntu)` |
+| AI API 호출 | 상태 코드 `200`, 모델 `gemini-3.5-flash-lite`, 합계 35토큰 |
+| 자원 정리 | 인스턴스 `terminated`, 볼륨 0개, 키페어·보안 그룹 조회 안 됨 |
+| CloudTrail | `RunInstances` 20:54:35 / `TerminateInstances` 21:21:41, 둘 다 `codyssey-practice` |
+
+## 이 실습에서 알게 된 것
+
+- **꺼도 돈이 계속 나가는 자원이 있다.** 인스턴스를 중지하면 인스턴스 시간 요금은 멈추지만
+  EBS 볼륨은 붙어 있는 동안 계속 과금된다. 중지 상태에서 조회했을 때 볼륨이 여전히
+  `in-use`였던 것이 그 근거다.
+- **껐다 켜면 공인 IPv4 주소가 바뀐다.** 디스크에 쓴 것(설치한 패키지, 웹 페이지, 홈 파일)은
+  남고, 메모리에 있던 것(환경변수, uptime)과 자동 할당받은 주소는 사라진다.
+- **오류는 상태 코드부터 읽으면 범위가 좁혀진다.** AI API가 404를 돌려줬을 때 401(키)도
+  403(권한)도 429(한도)도 아니라는 것에서 키 문제가 아님을 먼저 알 수 있었고, 메시지가
+  지목한 모델 이름을 바꾸니 바로 해결됐다.
+- **권한을 적게 주면 화면에도 드러난다.** 실습용 사용자에게 EC2·CloudShell·CloudTrail
+  권한만 줬더니 콘솔 계정 메뉴의 계정 이름 칸이 `액세스 거부됨`으로 나왔다.
 
 ## 저장소에 넣지 않은 것
 
-- 프라이빗 키 파일(`*.pem`) — `.gitignore`로 차단
-- AI API 키 값 — 인스턴스 안에서 환경변수로만 다뤘다
+- 프라이빗 키 파일(`*.pem`) — `.gitignore`로 차단했고, 실습이 끝난 뒤 클라우드에 등록된
+  키페어와 로컬 파일을 모두 삭제했다.
+- AI API 키 값 — 인스턴스 안에서 권한 600인 파일과 환경변수로만 다뤘고, 실습 후 지웠다.
+  저장소 작업 트리와 커밋 히스토리 전체를 키 값으로 검색해 0건인 것을 확인했다.
