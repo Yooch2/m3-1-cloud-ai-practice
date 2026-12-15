@@ -2,6 +2,14 @@
 
 실습하면서 실제로 받은 오류 메시지 원문과, 그때 한 조치를 짝으로 적었다.
 
+| 번호 | 받은 오류 | 조치 |
+|---|---|---|
+| [1](#1-새-aws-계정을-만들려다-받은-멀티-세션-오류) | `Multi-session is not supported` | 시크릿 창으로 세션 분리 |
+| [2](#2-프라이빗-키-파일-권한-때문에-ssh-접속-거부) | `Permissions 0644 ... are too open` | `chmod 400` |
+| [3](#3-비용과-예산-조회가-서비스-제어-정책에-막힘) | `explicit deny in a service control policy` | 우회 불가 — Pricing API로 대체 |
+| [4](#4-ai-api-호출이-404로-거부됨-모델이-신규-사용자에게-닫힘) | `404 ... no longer available to new users` | 안내받은 모델로 교체 |
+
+
 ## 1. 새 AWS 계정을 만들려다 받은 멀티 세션 오류
 
 **상황**
